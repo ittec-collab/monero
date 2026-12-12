@@ -1324,8 +1324,14 @@ TEST(wallet_storage, change_password_preserves_backups_when_cleanup_fails)
     epee::scope_guard reset_hook{[] { tools::wallet2_test::set_remove_backup_hook(nullptr, nullptr); }};
     tools::wallet2 wallet;
     ASSERT_NO_THROW(wallet.load(wallet_file.string(), epee::wipeable_string("beepbeep")));
-    ASSERT_NO_THROW(wallet.change_password(wallet_file.string(), epee::wipeable_string("beepbeep"),
+    std::vector<std::string> recovery_files;
+    ASSERT_NO_THROW(recovery_files = wallet.change_password(
+        wallet_file.string(), epee::wipeable_string("beepbeep"),
         epee::wipeable_string("meepmeep")));
+
+    ASSERT_EQ(2u, recovery_files.size());
+    EXPECT_EQ(wallet_file.string() + ".keys.bak", recovery_files[0]);
+    EXPECT_EQ(wallet_file.string() + ".cache.bak", recovery_files[1]);
 
     std::string keys_backup, cache_backup;
     ASSERT_TRUE(load_file_to_string(wallet_file.string() + ".keys.bak", keys_backup));

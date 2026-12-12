@@ -5370,7 +5370,7 @@ void wallet2::update_deterministic_state()
     keys_are_deterministic(get_account().get_keys());
 }
 //----------------------------------------------------------------------------------------------------
-void wallet2::change_password(const std::string &filename, const epee::wipeable_string &original_password, const epee::wipeable_string &new_password)
+std::vector<std::string> wallet2::change_password(const std::string &filename, const epee::wipeable_string &original_password, const epee::wipeable_string &new_password)
 {
   THROW_WALLET_EXCEPTION_IF(m_wallet_files_inconsistent, error::wallet_password_change_error,
       "wallet files are inconsistent after a failed password change; recover from the retained backup files before continuing");
@@ -5398,6 +5398,7 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
     }
   }
   bool disk_committed = false;
+  std::vector<std::string> recovery_files;
 
   try
   {
@@ -5642,6 +5643,7 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
         if (cleanup_ec)
         {
           preserve_backups = true;
+          recovery_files.push_back(keys_backup);
           MERROR("Password change committed, but could not remove recovery backup " << keys_backup << ": " << cleanup_ec.message());
         }
         else have_keys_backup = false;
@@ -5653,6 +5655,7 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
         if (cleanup_ec)
         {
           preserve_backups = true;
+          recovery_files.push_back(cache_backup);
           MERROR("Password change committed, but could not remove recovery backup " << cache_backup << ": " << cleanup_ec.message());
         }
         else have_cache_backup = false;
@@ -5698,6 +5701,8 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
     }
     throw;
   }
+
+  return recovery_files;
 }
 //----------------------------------------------------------------------------------------------------
 /*!
