@@ -5507,6 +5507,18 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
       bool keys_backup_used_copy = false;
       create_backup(m_keys_file, keys_backup, keys_backup_used_copy);
       have_keys_backup = true;
+
+      // A copied backup has a different file identity from the original.
+      // Lock it before replacement so a successful rollback can transfer
+      // this lock to the restored wallet keys file.
+      std::unique_ptr<tools::file_locker> keys_backup_lock;
+      if (keys_backup_used_copy)
+      {
+        keys_backup_lock.reset(new tools::file_locker(keys_backup));
+        THROW_WALLET_EXCEPTION_IF(!keys_backup_lock->locked(),
+          error::wallet_internal_error,
+          "failed to lock copied wallet keys backup: " + keys_backup);
+      }
       if (cache_existed)
       {
         bool cache_backup_used_copy = false;
@@ -5556,9 +5568,32 @@ void wallet2::change_password(const std::string &filename, const epee::wipeable_
           boost::filesystem::equivalent(keys_backup, m_keys_file, equivalent_ec);
         if (have_keys_backup && (keys_changed || !keys_still_original))
         {
-          const std::error_code restore_error = WALLET2_REPLACE_FILE(keys_backup, m_keys_file);
-          if (!restore_error) have_keys_backup = false;
-          else rollback_incomplete = true;
+          if (keys_backup_used_copy && (!keys_backup_lock || !keys_backup_lock->locked()))
+          {
+            rollback_incomplete = true;
+            MERROR("Cannot restore copied wallet keys backup without its file lock");
+          }
+          else
+          {
+            const std::error_code restore_error = WALLET2_REPLACE_FILE(keys_backup, m_keys_file);
+            if (!restore_error)
+            {
+              have_keys_backup = false;
+              if (keys_backup_used_copy)
+              {
+                // Install the restored-file lock before releasing the old
+                // keys-file lock.
+                std::unique_ptr<tools::file_locker> old_keys_file_locker =
+                    std::move(m_keys_file_locker);
+                m_keys_file_locker = std::move(keys_backup_lock);
+                old_keys_file_locker.reset();
+              }
+            }
+            else
+            {
+              rollback_incomplete = true;
+            }
+          }
         }
         equivalent_ec.clear();
         const bool cache_still_original = have_cache_backup &&
